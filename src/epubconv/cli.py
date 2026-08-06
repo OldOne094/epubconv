@@ -22,6 +22,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=1, help="parallel OCR worker processes (default 1; 4 recommended for large books)")
     p.add_argument("--cache-dir", help="directory for per-page OCR cache (enables resume)")
     p.add_argument("--keep-diacritics", action="store_true", help="do not strip Arabic diacritics")
+    p.add_argument("--doc-json", help="also export the built document as an editable review JSON (R4)")
     p.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
     p.add_argument("--version", action="version", version=f"epubconv {__version__}")
     return p
@@ -46,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
             strip_diacritics=not args.keep_diacritics,
             workers=args.workers,
             cache_dir=args.cache_dir,
+            doc_json=args.doc_json,
         )
         print(f"[epubconv] done in {result.duration_s:.1f}s")
         print(f"[epubconv] pages={result.pages} chapters={result.chapters} flagged={result.flagged}")

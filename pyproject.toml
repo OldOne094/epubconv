@@ -22,6 +22,7 @@ dev = ["pytest>=8", "arabic-reshaper", "python-bidi"]
 [project.scripts]
 epubconv = "epubconv.cli:main"
 epubconv-eval = "epubconv.eval:main"
+epubconv-review = "epubconv.review:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

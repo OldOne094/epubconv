@@ -20,6 +20,7 @@ from .epub_builder import build_epub
 from .ingestion import ingest
 from .ocr import OcrEngine, words_from_json, words_to_json
 from .preprocess import preprocess
+from .review import export_document
 from .structure import build_document
 
 log = logging.getLogger(__name__)
@@ -207,6 +208,7 @@ def convert(
     strip_diacritics: bool = True,
     workers: int = 1,
     cache_dir: str | Path | None = None,
+    doc_json: str | Path | None = None,
 ) -> ConvertResult:
     import time
 
@@ -241,6 +243,12 @@ def convert(
     )
 
     doc = build_document(ocr_pages, processed, min_conf=min_conf, debug_dir=debug, strip_diacritics=strip_diacritics)
+
+    if doc_json:
+        dpath = Path(doc_json)
+        dpath.parent.mkdir(parents=True, exist_ok=True)
+        dpath.write_text(json.dumps(export_document(doc), ensure_ascii=False, indent=2), encoding="utf-8")
+        log.info("document exported for review: %s", dpath)
 
     epub_path = build_epub(doc, output_path, min_conf=min_conf, strip_diacritics=strip_diacritics)
     report_path = write_report(doc, output_path.parent / (output_path.stem + "_review"), debug)
