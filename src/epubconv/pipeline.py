@@ -144,11 +144,13 @@ def _ocr_all(
     min_conf: float,
     workers: int,
     cache_dir: Path | None,
+    photo_pages: set[int] | None = None,
 ) -> list[list]:
     """OCR all preprocessed pages, optionally in parallel and cached on disk.
     Cached pages are loaded and skipped (resume support); image arrays are handed
     to workers through short-lived temp .npy files to avoid huge pickles and to
-    keep disk usage bounded."""
+    keep disk usage bounded. Photo/cover pages are never OCR'd (no reading text)."""
+    photo_pages = photo_pages or set()
     n = len(processed)
     results: dict[int, list] = {}
     if cache_dir:
@@ -162,7 +164,9 @@ def _ocr_all(
         if results:
             log.info("ocr cache: %d/%d pages loaded", len(results), n)
 
-    todo = [i for i in range(n) if i not in results]
+    for i in photo_pages:
+        results.pop(i, None)  # photo page cached/processed before -> drop it
+    todo = [i for i in range(n) if i not in results and i not in photo_pages]
     failed: list[int] = []
     if not todo:
         log.info("ocr: all pages served from cache")
@@ -225,7 +229,7 @@ def convert(
         debug.mkdir(parents=True, exist_ok=True)
 
     log.info("epubconv %s: %s -> %s (dpi=%d min_conf=%.2f gpu=%s)", __version__, input_path, output_path, dpi, min_conf, use_gpu)
-    pages_pil = ingest(input_path, dpi)
+    pages_pil, photo_pages = ingest(input_path, dpi)
     if not pages_pil:
         raise RuntimeError("no pages extracted from input")
 
@@ -240,6 +244,7 @@ def convert(
         min_conf=min_conf,
         workers=workers,
         cache_dir=Path(cache_dir) if cache_dir else None,
+        photo_pages=photo_pages,
     )
 
     doc = build_document(ocr_pages, processed, min_conf=min_conf, debug_dir=debug, strip_diacritics=strip_diacritics)
@@ -251,7 +256,7 @@ def convert(
         log.info("document exported for review: %s", dpath)
 
     epub_path = build_epub(doc, output_path, min_conf=min_conf, strip_diacritics=strip_diacritics)
-    report_path = write_report(doc, output_path.parent / (output_path.stem + "_review"), debug)
+    report_path = write_report(doc, output_path.parent / (output_path.stem + "_review"), debug, strip_diacritics, photo_pages)
 
     elapsed = time.monotonic() - started
     log.info(
@@ -271,29 +276,48 @@ def convert(
     )
 
 
-def write_report(doc, report_base: Path, debug_dir: Path | None) -> Path:
+def write_report(
+    doc,
+    report_base: Path,
+    debug_dir: Path | None,
+    strip_diacritics: bool = True,
+    photo_pages: set[int] | None = None,
+) -> Path:
     """Persist the review report as HTML + JSON."""
+    from .arabic import normalize_word
+
+    photo_pages = photo_pages or set()
     report_base.parent.mkdir(parents=True, exist_ok=True)
     json_path = Path(str(report_base) + ".json")
     html_path = Path(str(report_base) + ".html")
 
     items = [
-        {"page": f.page, "text": f.text, "conf": round(f.conf, 3), "bbox": list(f.bbox), "crop": f.crop_path}
+        {
+            "page": f.page,
+            "text": f.text,
+            "normalized": normalize_word(f.text, strip_diacritics),
+            "conf": round(f.conf, 3),
+            "bbox": list(f.bbox),
+            "crop": f.crop_path,
+        }
         for f in doc.flagged
     ]
+    photo_list = sorted(p + 1 for p in photo_pages)
     summary = {
         "title": doc.title,
         "chapters": len(doc.chapters),
         "flagged_count": len(doc.flagged),
+        "photo_pages": photo_list,
     }
     json_path.write_text(json.dumps({"summary": summary, "flags": items}, ensure_ascii=False, indent=2), encoding="utf-8")
 
     rows = "\n".join(
-        f"<tr><td>{f.page}</td><td>{h(f.text)}</td><td>{f.conf:.2f}</td>"
+        f"<tr><td>{f.page}</td><td>{h(f.text)}</td><td>{h(normalize_word(f.text, strip_diacritics))}</td><td>{f.conf:.2f}</td>"
         + (f'<td><img src="{h(Path(f.crop_path).name)}" width="160"/></td>' if f.crop_path else "<td>–</td>")
         + "</tr>"
         for f in doc.flagged
     )
+    photo_note = f'<p>صفحات صور (لا OCR): {", ".join(str(p) for p in photo_list) or "—"}</p>'
     html_text = f"""<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head><meta charset="utf-8"/><title>تقرير مراجعة OCR</title>
@@ -302,7 +326,8 @@ th,td{{border:1px solid #ccc;padding:.4em;font-size:.9em;}} th{{background:#eee;
 <body>
 <h1>تقرير مراجعة OCR — {h(doc.title or "بدون عنوان")}</h1>
 <p>عدد الفصول: {len(doc.chapters)} — الكلمات منخفضة الثقة: {len(doc.flagged)}</p>
-<table><tr><th>صفحة</th><th>النص</th><th>الثقة</th><th>قصّة</th></tr>{rows}</table>
+{photo_note}
+<table><tr><th>صفحة</th><th>النص</th><th>النص المنسق</th><th>الثقة</th><th>قصّة</th></tr>{rows}</table>
 </body></html>"""
     html_path.write_text(html_text, encoding="utf-8")
     log.info("report written: %s (+ .json)", html_path)

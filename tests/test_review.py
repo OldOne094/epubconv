@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from epubconv.models import OCRWord
+from epubconv.pipeline import write_report
 from epubconv.review import (
     apply_review,
     build_review_file,
@@ -83,3 +84,41 @@ def test_write_changes_report(tmp_path):
     p = write_changes_report([{"original": "╪ú", "corrected": "╪¿"}], tmp_path / "out")
     data = json.loads(Path(p).read_text(encoding="utf-8"))
     assert data["count"] == 1
+
+
+def test_corrected_word_no_longer_low_conf_in_rebuilt_epub(tmp_path):
+    import numpy as np
+    import zipfile
+
+    doc = build_document(
+        ocr_pages=[[OCRWord("┘à╪┤┘â┘ê┘â", (0, 0, 1, 1), 0.3), OCRWord("╪│┘ä┘è┘à", (2, 0, 3, 1), 0.9)]],
+        page_images=[np.zeros((8, 8, 3), dtype=np.uint8)],
+        min_conf=0.6,
+    )
+    review_path = tmp_path / "review.json"
+    data = export_document(doc)
+    data["chapters"][0]["paragraphs"][0]["lines"][0]["words"][0]["text_corrected"] = "┘ê╪º╪╢╪¡"
+    review_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    out = tmp_path / "fixed.epub"
+    build_review_file(review_path, out)
+
+    with zipfile.ZipFile(out) as zf:
+        content = "\n".join(zf.read(n).decode("utf-8") for n in zf.namelist() if n.endswith(".xhtml"))
+    assert "┘ê╪º╪╢╪¡" in content  # corrected word is present
+    assert content.count("low-conf") == 0  # human-corrected word is no longer low-conf
+
+
+def test_write_report_contains_normalized_text(tmp_path):
+    import numpy as np
+
+    doc = build_document(
+        ocr_pages=[[OCRWord("┘à╪┤┘â┘ê┘â", (0, 0, 1, 1), 0.3)]],
+        page_images=[np.zeros((8, 8, 3), dtype=np.uint8)],
+        min_conf=0.6,
+    )
+    html = write_report(doc, tmp_path / "r", None)
+    assert html.exists()
+    data = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
+    assert "normalized" in data["flags"][0]
+    html_text = html.read_text(encoding="utf-8")
+    assert "النص المنسق" in html_text  # normalized column header present

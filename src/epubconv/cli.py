@@ -53,6 +53,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[epubconv] pages={result.pages} chapters={result.chapters} flagged={result.flagged}")
         print(f"[epubconv] epub : {result.epub_path}")
         print(f"[epubconv] report: {result.report_path}")
+        if args.doc_json:
+            print(f"[epubconv] review: edit text_corrected in {args.doc_json} then run:")
+            print(f'[epubconv]   epubconv-review edit "{args.doc_json}" "{args.doc_json}"')
+            print(f'[epubconv]   epubconv-review build "{args.doc_json}" "{result.epub_path}"')
         return 0
     except Exception as exc:  # surface user-facing error
         import traceback

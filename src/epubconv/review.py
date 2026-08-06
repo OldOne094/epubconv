@@ -48,6 +48,17 @@ def export_document(doc: Document) -> dict:
                                 "text": ln.text,
                                 "min_conf": ln.min_conf,
                                 "words": [_word_json(w, w.text) for w in ln.words],
+                            }
+                            for ln in p.lines
+                        ],
+                    }
+                    for p in ch.paragraphs
+                ],
+            }
+            for ch in doc.chapters
+        ],
+    }
+
 
 def import_document(data: dict) -> Document:
     """Rebuild a Document from review data, applying text_corrected where present."""
@@ -60,10 +71,16 @@ def import_document(data: dict) -> Document:
                 words: list[OCRWord] = []
                 for wd in lj["words"]:
                     corrected = wd.get("text_corrected")
-                    text = corrected if corrected is not None else wd["text"]
-                    if text == "":
+                    original = wd["text"]
+                    if corrected is None:
+                        text, conf = original, wd["conf"]
+                    elif corrected == "":
                         continue  # explicit deletion
-                    words.append(OCRWord(text=text, bbox=tuple(wd["bbox"]), conf=wd["conf"]))
+                    else:
+                        # human-verified: corrected text is no longer low-confidence
+                        text = corrected
+                        conf = 1.0 if corrected != original else wd["conf"]
+                    words.append(OCRWord(text=text, bbox=tuple(wd["bbox"]), conf=conf))
                 lines.append(
                     TextLine(
                         words=words,
@@ -161,14 +178,3 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"[epubconv-review] applied {len(changes)} change(s) -> {args.out_epub}")
     return 0
-
-                            }
-                            for ln in p.lines
-                        ],
-                    }
-                    for p in ch.paragraphs
-                ],
-            }
-            for ch in doc.chapters
-        ],
-    }
