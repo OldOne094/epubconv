@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "epubconv"
+version = "0.1.0"
+description = "Arabic OCR to EPUB3 converter (PDF/images, deterministic, no hallucination)"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.24,<2.5",
+    "opencv-python>=4.6",
+    "pillow>=12.0",
+    "pymupdf>=1.26",
+    "ebooklib>=0.20",
+    "paddleocr>=3.0,<3.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "arabic-reshaper", "python-bidi"]
+
+[project.scripts]
+epubconv = "epubconv.cli:main"
+epubconv-eval = "epubconv.eval:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: end-to-end OCR tests (need paddleocr + internet for models)"]

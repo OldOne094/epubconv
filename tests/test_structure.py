@@ -1,0 +1,72 @@
+import numpy as np
+
+from epubconv.models import OCRWord
+from epubconv.structure import _line_kind, build_document
+
+
+def w(text, x0, y0, x1, y1, conf=0.95):
+    return OCRWord(text=text, bbox=(x0, y0, x1, y1), conf=conf)
+
+
+def page(w, h=1400):
+    return np.zeros((h, w, 3), dtype=np.uint8)
+
+
+def test_heading_detection_by_size():
+    body = w("نص عادي عادي", 100, 100, 900, 140)
+    heading = w("الفصل الأول", 200, 30, 700, 100)  # taller
+    import epubconv.arabic as ar
+
+    ln_body = ar.build_lines([body])[0]
+    ln_head = ar.build_lines([heading])[0]
+    assert _line_kind(ln_head, body_h=40, page_w=1000) == "heading1"
+    assert _line_kind(ln_body, body_h=40, page_w=1000) == "body"
+
+
+def test_centered_short_line_is_not_heading_without_size():
+    from epubconv.arabic import build_lines
+
+    # A centered, short line whose font is body-size must NOT be a heading
+    # (dialogue/emphasis lines in novels are centered too).
+    centered = build_lines([w("العنوان", 400, 50, 600, 100)])[0]  # height 50, body_h 45
+    assert _line_kind(centered, body_h=45, page_w=1000) == "body"
+
+
+def test_document_assembles_chapters_and_flagged():
+    doc = build_document(
+        ocr_pages=[
+            [
+                w("الفصل الأول", 300, 30, 700, 110, conf=0.99),  # height 80 (heading)
+                w("جملة", 900, 200, 980, 240, conf=0.99),  # height 40 (body)
+                w("واضحة", 700, 300, 800, 340),
+                w("ثانية", 600, 400, 700, 440),
+                w("ثالثة", 500, 500, 600, 540),
+                w("رابعة", 400, 600, 500, 640),
+                w("خامسة", 300, 700, 400, 740),
+                w("سادسة", 200, 800, 300, 840),
+            ],
+        ],
+        page_images=[page(1000)],
+        min_conf=0.6,
+    )
+    assert len(doc.chapters) == 1
+    assert doc.chapters[0].title == "الفصل الاول"  # normalized alef
+    assert doc.chapters[0].paragraphs, "expected body paragraphs after the heading"
+    assert all(not p.kind.startswith("heading") for p in doc.chapters[0].paragraphs)
+    assert doc.title == "الفصل الاول"
+
+
+def test_low_conf_word_is_flagged():
+    doc = build_document(
+        ocr_pages=[
+            [
+                w("سليم", 800, 100, 950, 140, conf=0.9),
+                w("غامض", 500, 100, 700, 140, conf=0.3),
+            ],
+        ],
+        page_images=[page(1000)],
+        min_conf=0.6,
+    )
+    assert len(doc.flagged) == 1
+    assert doc.flagged[0].text == "غامض"
+    assert doc.flagged[0].page == 1
