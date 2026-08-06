@@ -1,2 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Virtualenv
 .venv/
 venv/
+env/
+
+# Generated / build artifacts
+build/
+dist/
+*.egg
+
+# Tool outputs (large/generated, regenerable)
+out/
+*.log
+
+# Input documents (copyrighted scans) — not published
+files/
+
+# Generated ebooks / reports
+*.epub
+*.pdf
+examples/out_demo/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
