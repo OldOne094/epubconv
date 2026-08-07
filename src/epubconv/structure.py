@@ -53,6 +53,7 @@ def build_document(
     headers = _detect_running_headers(all_lines, page_heights)
 
     paragraphs: list[Paragraph] = []
+    para_pages: list[int] = []
     flagged_all: list[Flagged] = []
     for page_idx, lines in enumerate(all_lines):
         if not lines:
@@ -74,13 +75,68 @@ def build_document(
             headers,
         )
         paragraphs.extend(paras)
+        para_pages.extend([page_idx] * len(paras))
         flagged_all.extend(flagged)
         log.info("page %d: %d lines -> %d paragraphs", page_idx + 1, len(lines), len(paras))
+
+    paragraphs, _ = _merge_across_pages(paragraphs, para_pages)
 
     chapters = _group_chapters(paragraphs)
     title = book_title or (chapters[0].title if chapters else "")
     log.info("structure: %d chapters, %d flagged words, %d running headers", len(chapters), len(flagged_all), len(headers))
     return Document(title=title, author=author or "", chapters=chapters, flagged=flagged_all)
+
+
+# Sentence-terminating punctuation. A page whose last narrative line STILL ends
+# with one of these is (almost certainly) a complete paragraph of its own; a
+# page that ends otherwise is mid-paragraph and should flow on to the next page.
+_STRONG_END = re.compile(r"[.؟!؛:»\u201d”]+\s*$")
+
+
+def _is_paragraph_complete(text: str) -> bool:
+    """True when a paragraph looks finished (ends with strong punctuation)."""
+    return bool(_STRONG_END.search(text.strip()))
+
+
+def _merge_across_pages(
+    paragraphs: list[Paragraph], para_pages: list[int]
+) -> tuple[list[Paragraph], list[int]]:
+    """Join body paragraphs that continue across a page boundary.
+
+    Each page lays out its lines independently and flushes its trailing
+    paragraph at the page edge, so a paragraph that flows from the foot of one
+    page to the head of the next becomes two spaced-out paragraphs in the EPUB —
+    meaningless in a reflowable format. We re-join them when the previous page
+    ends mid-paragraph (no terminal punctuation) and the next page opens with a
+    plain body paragraph on the immediately following page. Headings, isolated
+    pages, and genuinely finished paragraphs are never touched.
+    """
+    merged: list[Paragraph] = []
+    merged_pages: list[int] = []
+    i = 0
+    n = len(paragraphs)
+    while i < n:
+        para = paragraphs[i]
+        page = para_pages[i]
+        nxt_ok = (
+            i + 1 < n
+            and para_pages[i + 1] == page + 1
+            and para.kind == "body"
+            and paragraphs[i + 1].kind == "body"
+            and not _is_paragraph_complete(para.text)
+        )
+        if nxt_ok:
+            nxt = paragraphs[i + 1]
+            para.lines.extend(nxt.lines)
+            para.flagged.extend(nxt.flagged)
+            merged.append(para)
+            merged_pages.append(page)
+            i += 2
+        else:
+            merged.append(para)
+            merged_pages.append(page)
+            i += 1
+    return merged, merged_pages
 
 
 def _detect_running_headers(

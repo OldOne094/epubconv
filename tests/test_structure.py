@@ -168,3 +168,51 @@ def test_adaptive_paragraph_break_on_large_gap():
     assert len(doc.chapters) == 1
     body_paras = [p for p in doc.chapters[0].paragraphs if not p.kind.startswith("heading")]
     assert len(body_paras) == 2
+
+
+def _body_paras(doc):
+    return [p for p in doc.chapters[0].paragraphs if not p.kind.startswith("heading")]
+
+
+def test_paragraph_continuing_across_page_is_merged():
+    # Page 0 ends mid-paragraph (no terminal punctuation); page 1 continues it.
+    # EPUB that is reflowable must NOT split this into two spaced paragraphs.
+    doc = build_document(
+        ocr_pages=[
+            [
+                w("كان", 900, 100, 980, 140, conf=0.99),
+                w("نص", 800, 160, 880, 200, conf=0.99),      # page 0, one paragraph
+            ],
+            [
+                w("مستمرا", 900, 100, 980, 140, conf=0.99),  # page 1 continues
+                w("الي", 800, 160, 880, 200, conf=0.99),
+            ],
+        ],
+        page_images=[page(1200, h=1400)] * 2,
+        min_conf=0.6,
+    )
+    paras = _body_paras(doc)
+    # merged into a single paragraph spanning both pages, no artificial split
+    assert len(paras) == 1
+    assert paras[0].text == "كان نص مستمرا الي"
+
+
+def test_paragraph_finished_at_page_end_stays_merged_apart():
+    # Page 0 ends a complete paragraph with a period -> it must NOT flow into
+    # page 1, so they remain two distinct paragraphs.
+    doc = build_document(
+        ocr_pages=[
+            [
+                w("انتهى", 900, 100, 980, 140, conf=0.99),
+                w("الكلام.", 800, 160, 880, 200, conf=0.99),  # para ends with '.'
+            ],
+            [
+                w("فصل", 900, 100, 980, 140, conf=0.99),     # new paragraph next page
+                w("جديد", 800, 160, 880, 200, conf=0.99),
+            ],
+        ],
+        page_images=[page(1200, h=1400)] * 2,
+        min_conf=0.6,
+    )
+    paras = _body_paras(doc)
+    assert len(paras) == 2  # finished paragraph + new paragraph stay separate
