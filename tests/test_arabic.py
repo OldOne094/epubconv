@@ -67,3 +67,59 @@ def test_ltr_line_keeps_ltr_order():
     words = [w("Hello", 100, 10, 250, 50), w("World", 300, 10, 450, 50)]
     lines = build_lines(words)
     assert lines[0].text == "Hello World"
+
+
+def test_split_glued_arabic_particle():
+    from epubconv.arabic import split_glued_arabic
+
+    # Only the unambiguous clitic + definite-article pattern is split.
+    assert split_glued_arabic("باليوم") == "ب اليوم"
+    assert split_glued_arabic("بالعكس") == "ب العكس"
+    assert split_glued_arabic("والسلام") == "و السلام"
+    assert split_glued_arabic("فالباب") == "ف الباب"
+
+
+def test_split_glued_arabic_no_particle_left_verbatim():
+    from epubconv.arabic import split_glued_arabic
+
+    # two ordinary words with no safe particle -> kept verbatim
+    assert split_glued_arabic("مرحبابك") == "مرحبابك"
+    # a REAL standalone word must never be split into a false clitic
+    assert split_glued_arabic("كلمة") == "كلمة"
+    assert split_glued_arabic("وقال") == "وقال"
+    # too short
+    assert split_glued_arabic("اب") == "اب"
+
+
+def test_build_lines_split_glued_opt_in():
+    lines = build_lines([w("باليوم", 400, 10, 900, 60)], split_glued=True)
+    assert lines[0].text == "ب اليوم"
+    # default keeps glued tokens verbatim (no-hallucination contract)
+    lines_default = build_lines([w("باليوم", 400, 10, 900, 60)])
+    assert lines_default[0].text == "باليوم"
+
+
+def test_build_lines_two_columns_rtl():
+    # Two Arabic columns: right column read first, then left. Right column has
+    # two rows (يمين then الاول); left column one row (يسار). Without column
+    # detection these would interleave by y.
+    words = [
+        w("الاول", 900, 200, 1100, 240),  # right column, 2nd row
+        w("يمين", 900, 100, 1100, 140),   # right column, 1st row
+        w("يسار", 100, 100, 300, 140),    # left column
+    ]
+    lines = build_lines(words)
+    assert [ln.text for ln in lines] == ["يمين", "الاول", "يسار"]
+
+
+def test_build_lines_small_word_between_rows_not_merged():
+    # A short word halfway between two rows must not be swallowed by either;
+    # overlap-ratio clustering keeps it on its closest row.
+    words = [
+        w("سطر", 800, 100, 950, 140),
+        w("اول", 600, 100, 780, 140),
+        w("لكن", 700, 185, 800, 195),  # tiny, centered between rows 1 and 2
+        w("ثاني", 700, 240, 900, 280),
+    ]
+    lines = build_lines(words)
+    assert [ln.text for ln in lines] == ["سطر اول", "لكن", "ثاني"]

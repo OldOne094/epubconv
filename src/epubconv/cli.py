@@ -22,6 +22,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=1, help="parallel OCR worker processes (default 1; 4 recommended for large books)")
     p.add_argument("--cache-dir", help="directory for per-page OCR cache (enables resume)")
     p.add_argument("--keep-diacritics", action="store_true", help="do not strip Arabic diacritics")
+    p.add_argument(
+        "--split-glued",
+        action="store_true",
+        help="split glued Arabic tokens at known particle prefixes (e.g. باليوم -> ب اليوم); "
+        "conservative, opt-in — default keeps glued tokens verbatim (no-hallucination)",
+    )
     p.add_argument("--doc-json", help="also export the built document as an editable review JSON (R4)")
     p.add_argument("--title", help="book title for EPUB metadata (overrides the first chapter heading)")
     p.add_argument("--author", help="author name for EPUB metadata (DC:creator)")
@@ -61,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
             exclude_pages=exclude_pages,
             title=args.title,
             author=args.author,
+            split_glued=args.split_glued,
         )
         print(f"[epubconv] done in {result.duration_s:.1f}s")
         print(f"[epubconv] pages={result.pages} chapters={result.chapters} flagged={result.flagged}")

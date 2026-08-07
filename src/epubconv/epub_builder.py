@@ -48,7 +48,7 @@ def _cover_file_path(output: Path) -> Path:
     return output.parent / (output.stem + "_cover.jpg")
 
 
-def _para_html(para, min_conf: float, strip_diacritics: bool) -> str:
+def _para_html(para, min_conf: float, strip_diacritics: bool, split_glued: bool = False) -> str:
     tag = "p"
     if para.kind == "heading1":
         tag = "h1"
@@ -57,7 +57,7 @@ def _para_html(para, min_conf: float, strip_diacritics: bool) -> str:
     tokens: list[str] = []
     for line in para.lines:
         for w in line.words:
-            t = normalize_word(w.text, strip_diacritics)
+            t = normalize_word(w.text, strip_diacritics, split_glued)
             if not t:
                 continue
             if w.conf < min_conf:
@@ -74,6 +74,7 @@ def build_epub(
     min_conf: float = 0.6,
     strip_diacritics: bool = True,
     cover_image=None,
+    split_glued: bool = False,
 ) -> Path:
     """Write a validated EPUB3 to `output`; returns `output`."""
     import ebooklib
@@ -125,7 +126,7 @@ def build_epub(
             body.append(f"<h1>{html.escape(ch.title)}</h1>")
         for para in ch.paragraphs:
             if para.text:
-                body.append(_para_html(para, min_conf, strip_diacritics))
+                body.append(_para_html(para, min_conf, strip_diacritics, split_glued))
         fname = f"ch{i:03d}.xhtml"
         item = epub.EpubHtml(title=ch.title or f"ch{i}", file_name=fname, lang="ar", direction="rtl")
         item.content = _xhtml(ch.title or "", "".join(body))

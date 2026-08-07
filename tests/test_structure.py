@@ -119,3 +119,52 @@ def test_centered_heading_without_gap_is_not_heading():
     # A centered short line but no empty gap below it (mid-paragraph emphasis).
     line = build_lines([w("نص قصير", 550, 100, 670, 165)])[0]
     assert _line_kind(line, body_h=74, page_w=1220, gap=20, is_first=True) == "body"
+
+
+def test_numbered_heading_detected_by_pattern_at_body_size():
+    from epubconv.arabic import build_lines
+
+    # A section title set at BODY size: size-ratio would say body, the pattern
+    # channel correctly calls it a heading.
+    for title in ("الفصل الأول", "الفصل ٣", "الباب الخامس", "القسم الثاني"):
+        ln = build_lines([w(title, 300, 100, 700, 140)])[0]  # height 40 == body 40
+        assert _line_kind(ln, body_h=40, page_w=1000) == "heading1", title
+    # A longer reading line starting with a chapter word is NOT a heading.
+    ln = build_lines([w("الفصل الأول من الكتاب الممتع", 300, 100, 700, 140)])[0]
+    assert _line_kind(ln, body_h=40, page_w=1000) == "body"
+
+
+def test_running_header_removed_across_pages():
+    header = "رواية رجال في الشمس"
+    doc = build_document(
+        ocr_pages=[
+            [w(header, 400, 30, 800, 70, conf=0.99), w("نص", 900, 500, 980, 540, conf=0.99)],
+            [w(header, 400, 30, 800, 70, conf=0.99), w("ثاني", 900, 500, 980, 540, conf=0.99)],
+            [w(header, 400, 30, 800, 70, conf=0.99), w("ثالث", 900, 500, 980, 540, conf=0.99)],
+        ],
+        page_images=[page(1200, h=1400)] * 3,
+        min_conf=0.6,
+    )
+    texts = " ".join(ch.title + " " + " ".join(p.text for p in ch.paragraphs) for ch in doc.chapters)
+    assert header not in texts
+
+
+def test_adaptive_paragraph_break_on_large_gap():
+    # Body lines with a small consistent gap merge into one paragraph; a much
+    # larger gap (a real hard break) separates paragraphs.
+    doc = build_document(
+        ocr_pages=[
+            [
+                w("جملة", 900, 100, 980, 140, conf=0.99),
+                w("اولى", 800, 160, 880, 200, conf=0.99),   # gap 20
+                w("ثانية", 800, 220, 880, 260, conf=0.99),  # gap 20
+                w("فاصلة", 900, 400, 980, 440, conf=0.99),  # gap 140 (break)
+                w("اخيرة", 900, 460, 980, 500, conf=0.99),
+            ],
+        ],
+        page_images=[page(1200, h=1400)],
+        min_conf=0.6,
+    )
+    assert len(doc.chapters) == 1
+    body_paras = [p for p in doc.chapters[0].paragraphs if not p.kind.startswith("heading")]
+    assert len(body_paras) == 2

@@ -214,6 +214,7 @@ def convert(
     exclude_pages: set[int] | None = None,
     title: str | None = None,
     author: str | None = None,
+    split_glued: bool = False,
 ) -> ConvertResult:
     import time
 
@@ -260,6 +261,7 @@ def convert(
         min_conf=min_conf,
         debug_dir=debug,
         strip_diacritics=strip_diacritics,
+        split_glued=split_glued,
         book_title=title,
         author=author,
     )
@@ -282,6 +284,7 @@ def convert(
         min_conf=min_conf,
         strip_diacritics=strip_diacritics,
         cover_image=cover_image,
+        split_glued=split_glued,
     )
     report_path = write_report(doc, output_path.parent / (output_path.stem + "_review"), debug, strip_diacritics, photo_pages)
 
