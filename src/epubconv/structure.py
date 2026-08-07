@@ -57,7 +57,7 @@ def _body_height(lines: list[TextLine]) -> float:
     return float(heights[min(len(heights) - 1, int(len(heights) * 0.75))])
 
 
-def _line_kind(ln: TextLine, body_h: float, page_w: float) -> str:
+def _line_kind(ln: TextLine, body_h: float, page_w: float, gap: float = 0.0, is_first: bool = False) -> str:
     """Heuristic heading detector, deliberately conservative.
 
     Body dialogue lines in Arabic novels are often centered and short, so being
@@ -66,29 +66,45 @@ def _line_kind(ln: TextLine, body_h: float, page_w: float) -> str:
     is visibly larger than the body font (measured on the page's own scale) and
     short. A ratio >> body is almost always `build_lines` having merged several
     rows into one box, so it is excluded too.
+
+    A second, more reliable channel for this edition's section titles: the
+    first line of a page, short and horizontally centered, with a large empty
+    gap below it (the printed page leaves a big margin around the title).
+    Dialogue lines that start a page sit flush right (far from center) and are
+    immediately followed by more text, so they never match.
     """
     if body_h <= 0 or not ln.text:
         return "body"
+    chars = len(ln.text.replace(" ", ""))
+    cx = (ln.bbox[0] + ln.bbox[2]) / 2
+    centered = abs(cx - page_w / 2) <= 0.15 * page_w
+    big_gap = gap > (2.5 * max(ln.height, 1))
+    if is_first and 1 <= chars <= 12 and centered and big_gap:
+        return "heading1"
     ratio = ln.height / body_h
     if not 1.4 <= ratio <= 2.2:
         return "body"
-    chars = len(ln.text.replace(" ", ""))
     if not 1 <= chars <= 30:
         return "body"
-    cx = (ln.bbox[0] + ln.bbox[2]) / 2
-    if abs(cx - page_w / 2) > 0.15 * page_w:
+    if not centered:
         return "body"
     return "heading1"
 
 
 def _should_skip(text: str) -> bool:
     """True for lines that are not reading content: page numbers, symbols,
-    and watermarks/handles (e.g. Telegram). Prevents them from becoming
-    bogus chapter headings or paragraph text."""
+    digits (latin or Arabic-Indic ٠-٩ / Eastern ۰-۹), and watermarks/handles
+    (e.g. Telegram). Prevents them from becoming bogus chapter headings or
+    paragraph text. Also strips the trailing page-number fragment when OCR
+    glues a lone digit onto the end of a real line."""
     t = text.strip()
     if not t:
         return True
-    if re.fullmatch(r"[\dW_]+", t):  # bare page number / symbols
+    if re.fullmatch(r"[\dW_٠-٩۰-۹\s]+", t):  # bare page number / symbol
+        return True
+    # A page number misread with Latin look-alikes (V=7, O=0) as a standalone
+    # short token, e.g. "V.", "V٨", "O." — common for decorative folio digits.
+    if re.fullmatch(r"[A-Za-zO0W][\dW٠-٩۰-۹\.]*", t) and t[0].isalpha():
         return True
     low = t.lower()
     return any(k in low for k in ("t.me", "telegram", "www.", ".com/", "@"))
@@ -119,8 +135,9 @@ def _layout_page(
     for i, ln in enumerate(lines):
         if _should_skip(ln.text):
             continue
-        kind = _line_kind(ln, body_h, page_w)
         gap = ln.bbox[1] - lines[i - 1].bbox[3] if i > 0 else 0.0
+        gap_to_next = lines[i + 1].bbox[1] - ln.bbox[3] if i + 1 < len(lines) else float("inf")
+        kind = _line_kind(ln, body_h, page_w, gap=gap_to_next if i == 0 else gap, is_first=(i == 0))
         gap_break = gap > (0.9 * body_h if body_h else 30)
         if cur_lines and not (kind == "body" and cur_kind == "body" and not gap_break):
             flush()

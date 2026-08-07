@@ -23,6 +23,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cache-dir", help="directory for per-page OCR cache (enables resume)")
     p.add_argument("--keep-diacritics", action="store_true", help="do not strip Arabic diacritics")
     p.add_argument("--doc-json", help="also export the built document as an editable review JSON (R4)")
+    p.add_argument(
+        "--exclude-pages",
+        help="comma-separated 1-based page numbers to exclude from OCR and output (e.g. duplicate cover)",
+    )
     p.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
     p.add_argument("--version", action="version", version=f"epubconv {__version__}")
     return p
@@ -36,6 +40,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from .pipeline import convert
 
+        exclude_pages = set()
+        if args.exclude_pages:
+            exclude_pages = {int(p) - 1 for p in args.exclude_pages.split(",") if p.strip()}
+
         result = convert(
             input_path=args.input,
             output_path=args.output,
@@ -48,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
             workers=args.workers,
             cache_dir=args.cache_dir,
             doc_json=args.doc_json,
+            exclude_pages=exclude_pages,
         )
         print(f"[epubconv] done in {result.duration_s:.1f}s")
         print(f"[epubconv] pages={result.pages} chapters={result.chapters} flagged={result.flagged}")

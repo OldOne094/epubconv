@@ -67,6 +67,7 @@ def build_epub(
     output: Path,
     min_conf: float = 0.6,
     strip_diacritics: bool = True,
+    cover_image=None,
 ) -> Path:
     """Write a validated EPUB3 to `output`; returns `output`."""
     import ebooklib
@@ -97,6 +98,15 @@ def build_epub(
     cover.add_item(css)
     book.add_item(cover)
     spine.insert(1, cover)
+
+    if cover_image is not None:
+        import io
+
+        buf = io.BytesIO()
+        rgb = cover_image.convert("RGB")
+        buf.seek(0)
+        rgb.save(buf, format="JPEG", quality=88)
+        book.set_cover("cover.jpg", buf.getvalue())
 
     for i, ch in enumerate(doc.chapters):
         body = []

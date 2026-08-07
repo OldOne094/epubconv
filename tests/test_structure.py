@@ -1,7 +1,7 @@
 import numpy as np
 
 from epubconv.models import OCRWord
-from epubconv.structure import _line_kind, build_document
+from epubconv.structure import _line_kind, _should_skip, build_document
 
 
 def w(text, x0, y0, x1, y1, conf=0.95):
@@ -70,3 +70,52 @@ def test_low_conf_word_is_flagged():
     assert len(doc.flagged) == 1
     assert doc.flagged[0].text == "غامض"
     assert doc.flagged[0].page == 1
+
+
+def test_page_numbers_are_skipped_in_all_scripts():
+    for bad in (
+        "V.",
+        "V٨",
+        "O.",
+        "a",
+        "٠",
+        "٢٦",
+        "٧٦",
+        "50",
+        "_",
+        "W",
+    ):
+        assert _should_skip(bad), f"{bad!r} should be skipped"
+    for good in (
+        "نص عربي حقيقي",
+        "الفصل الأول",
+        "ليال",
+        "CAحا",
+    ):
+        assert not _should_skip(good), f"{good!r} should be kept"
+
+
+def test_contextual_heading_first_line_centered_big_gap():
+    from epubconv.arabic import build_lines
+
+    # Section title: first line of page, short, centered, big empty gap below.
+    title = build_lines([w("مروان", 550, 100, 670, 200)])[0]  # h=100, cx=610 (centered)
+    assert _line_kind(title, body_h=74, page_w=1220, gap=350, is_first=True) == "heading1"
+    # same title but NOT first line -> falls back to size ratio only (no heading)
+    assert _line_kind(title, body_h=74, page_w=1220, gap=350, is_first=False) == "body"
+
+
+def test_dialogue_first_line_is_not_heading():
+    from epubconv.arabic import build_lines
+
+    # Dialogue starting a page: sits flush right, followed immediately by text.
+    dialogue = build_lines([w("اعيدها لك؟", 950, 100, 1090, 165)])[0]
+    assert _line_kind(dialogue, body_h=74, page_w=1220, gap=15, is_first=True) == "body"
+
+
+def test_centered_heading_without_gap_is_not_heading():
+    from epubconv.arabic import build_lines
+
+    # A centered short line but no empty gap below it (mid-paragraph emphasis).
+    line = build_lines([w("نص قصير", 550, 100, 670, 165)])[0]
+    assert _line_kind(line, body_h=74, page_w=1220, gap=20, is_first=True) == "body"

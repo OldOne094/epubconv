@@ -43,24 +43,21 @@ def _configure_worker_threads(threads: int = 2) -> None:
         pass
 
 
-_PAGE_TIMEOUT = 420  # seconds; a page taking longer is considered hung
-_MAX_ATTEMPTS = 2
+_PAGE_TIMEOUT = 900  # seconds; server_det@300dpi on CPU can exceed 420s/page
 
 
 def _ocr_worker(args: tuple) -> tuple[int, list]:
     """Process-local OCR worker. Runs in a spawned child; the engine is created
     once per process (model load is expensive) and reused. The temp .npy is
-    deleted after loading to keep disk usage bounded (~MBs, not GBs)."""
+    NOT deleted here: cleanup happens in the parent after the result is safely
+    collected, so a timeout-triggered pool rebuild never loses the file a
+    re-queued page still needs (np.load would otherwise fail with ENOENT)."""
     global _worker_engine
     _configure_worker_threads()
     idx, img_path, lang, use_gpu, min_conf = args
     if _worker_engine is None:
         _worker_engine = OcrEngine(lang=lang, use_gpu=use_gpu, min_conf=min_conf)
     arr = np.load(img_path)
-    try:
-        os.remove(img_path)
-    except OSError:  # pragma: no cover - best-effort cleanup
-        pass
     return idx, _worker_engine.run(arr)
 
 
@@ -76,8 +73,11 @@ def _ocr_parallel(
     tmp: Path,
 ) -> list[int]:
     """OCR `todo` pages with a pool, enforcing a per-page deadline. A page that
-    exceeds the deadline twice is skipped (recorded in the returned list) instead
-    of hanging the whole book."""
+    exceeds the deadline is skipped (recorded in the returned list) instead of
+    hanging the whole book. The pool is NEVER terminated on timeout: killing a
+    worker stuck inside native PaddleOCR code deadlocks pool.join() on Windows
+    spawn, so we simply abandon that page's AsyncResult and let the free worker
+    keep processing the queue (the stuck worker drains on its own in time)."""
     from collections import deque
 
     ctx = mp.get_context("spawn")
@@ -98,21 +98,12 @@ def _ocr_parallel(
             now = time.monotonic()
             expired = [i for i, (dl, _ar) in pending.items() if now >= dl]
             if expired:
-                i = expired[0]
-                attempts[i] = attempts.get(i, 0) + 1
-                log.warning("page %d OCR exceeded %ds (attempt %d)", i + 1, _PAGE_TIMEOUT, attempts[i])
-                if attempts[i] >= _MAX_ATTEMPTS:
-                    log.error("page %d OCR timed out; page skipped", i + 1)
+                for i in expired:
+                    attempts[i] = attempts.get(i, 0) + 1
+                    log.warning("page %d OCR exceeded %ds (attempt %d); page skipped",
+                                i + 1, _PAGE_TIMEOUT, attempts[i])
                     failed.append(i)
-                else:
-                    queue.append(i)
-                for j, (_dl, _ar) in pending.items():
-                    if j != i:
-                        queue.append(j)
-                pending.clear()
-                pool.terminate()
-                pool.join()
-                pool = ctx.Pool(workers)
+                    pending.pop(i, None)
                 continue
 
             finished = [i for i, (_dl, ar) in pending.items() if ar.ready()]
@@ -129,6 +120,11 @@ def _ocr_parallel(
                 except Exception as exc:  # worker crashed without a result
                     log.error("page %d OCR failed: %s; page skipped", i + 1, exc)
                     failed.append(i)
+                finally:
+                    try:
+                        os.remove(Path(tmp) / f"p{i}.npy")
+                    except OSError:
+                        pass
             if not finished and not expired:
                 time.sleep(0.2)
     finally:
@@ -145,12 +141,14 @@ def _ocr_all(
     workers: int,
     cache_dir: Path | None,
     photo_pages: set[int] | None = None,
+    exclude_pages: set[int] | None = None,
 ) -> list[list]:
     """OCR all preprocessed pages, optionally in parallel and cached on disk.
     Cached pages are loaded and skipped (resume support); image arrays are handed
     to workers through short-lived temp .npy files to avoid huge pickles and to
     keep disk usage bounded. Photo/cover pages are never OCR'd (no reading text)."""
     photo_pages = photo_pages or set()
+    exclude_pages = exclude_pages or set()
     n = len(processed)
     results: dict[int, list] = {}
     if cache_dir:
@@ -164,9 +162,9 @@ def _ocr_all(
         if results:
             log.info("ocr cache: %d/%d pages loaded", len(results), n)
 
-    for i in photo_pages:
-        results.pop(i, None)  # photo page cached/processed before -> drop it
-    todo = [i for i in range(n) if i not in results and i not in photo_pages]
+    for i in photo_pages | exclude_pages:
+        results.pop(i, None)  # photo/excluded page cached/processed before -> drop it
+    todo = [i for i in range(n) if i not in results and i not in photo_pages and i not in exclude_pages]
     failed: list[int] = []
     if not todo:
         log.info("ocr: all pages served from cache")
@@ -213,6 +211,7 @@ def convert(
     workers: int = 1,
     cache_dir: str | Path | None = None,
     doc_json: str | Path | None = None,
+    exclude_pages: set[int] | None = None,
 ) -> ConvertResult:
     import time
 
@@ -233,6 +232,11 @@ def convert(
     if not pages_pil:
         raise RuntimeError("no pages extracted from input")
 
+    exclude_pages = exclude_pages or set()
+    photo_pages = photo_pages | exclude_pages
+    if exclude_pages:
+        log.info("excluding %d page(s) from OCR: %s", len(exclude_pages), sorted(p + 1 for p in exclude_pages))
+
     processed: list = []
     for i, img in enumerate(pages_pil):
         processed.append(preprocess(img, debug, page=i))
@@ -245,6 +249,7 @@ def convert(
         workers=workers,
         cache_dir=Path(cache_dir) if cache_dir else None,
         photo_pages=photo_pages,
+        exclude_pages=exclude_pages,
     )
 
     doc = build_document(ocr_pages, processed, min_conf=min_conf, debug_dir=debug, strip_diacritics=strip_diacritics)
@@ -255,7 +260,13 @@ def convert(
         dpath.write_text(json.dumps(export_document(doc), ensure_ascii=False, indent=2), encoding="utf-8")
         log.info("document exported for review: %s", dpath)
 
-    epub_path = build_epub(doc, output_path, min_conf=min_conf, strip_diacritics=strip_diacritics)
+    cover_image = None
+    if photo_pages:
+        first_photo = min(photo_pages)
+        cover_image = pages_pil[first_photo]
+        log.info("using page %d as book cover", first_photo + 1)
+
+    epub_path = build_epub(doc, output_path, min_conf=min_conf, strip_diacritics=strip_diacritics, cover_image=cover_image)
     report_path = write_report(doc, output_path.parent / (output_path.stem + "_review"), debug, strip_diacritics, photo_pages)
 
     elapsed = time.monotonic() - started

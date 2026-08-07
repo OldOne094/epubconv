@@ -16,6 +16,12 @@ log = logging.getLogger(__name__)
 
 _LANG_CODES = ("ar", "fa", "ur")  # Arabic first, then Persian/Urdu as fallbacks
 
+# Boxes this much taller than wide are decorative margin strips, not text.
+# Calibrated on real books: all genuine Arabic words have ratio < 1.26; the
+# margin ornament in "رجال في الشمس" (5mm wide x ~34mm tall @300dpi) reads at
+# 3.4-7.6. Threshold 2.5x is a safe separation.
+_STRIP_ASPECT = 2.5
+
 
 def words_to_json(words: list[OCRWord]) -> list[dict]:
     """Serialize OCR words (per-page cache format)."""
@@ -96,6 +102,16 @@ class OcrEngine:
             pts = np.asarray(poly, dtype=float)
             x0, y0 = pts[:, 0].min(), pts[:, 1].min()
             x1, y1 = pts[:, 0].max(), pts[:, 1].max()
+            w = float(x1 - x0)
+            h = float(y1 - y0)
+            # Book designs often carry a tall decorative strip in the margin
+            # (typographic flourish / page ornament). PaddleOCR tries to read it
+            # on every page and emits garbage (e.g. "Uq① :02L") that floods the
+            # low-confidence review list. No real Arabic word is 2.5x taller than
+            # wide, so drop such boxes outright instead of reviewing them.
+            if w > 0 and (h / w) >= _STRIP_ASPECT:
+                log.debug("dropping vertical strip word %r bbox=(%.0f,%.0f,%.0f,%.0f)", str(text), x0, y0, x1, y1)
+                continue
             words.append(
                 OCRWord(text=str(text).strip(), bbox=(float(x0), float(y0), float(x1), float(y1)), conf=float(score))
             )
