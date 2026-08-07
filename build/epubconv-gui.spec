@@ -11,7 +11,12 @@ Usage:
 
 import os
 
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
+from PyInstaller.utils.hooks import (
+    collect_data_files,
+    collect_dynamic_libs,
+    collect_submodules,
+    copy_metadata,
+)
 
 # Project root (parent of the build dir).
 project_root = os.path.abspath(os.path.join(SPECPATH, ".."))
@@ -37,12 +42,31 @@ paddlex_subs = collect_submodules("paddlex")
 
 fitz_data = collect_data_files("fitz")
 
+# PaddleX validates installed deps via importlib.metadata.version() at pipeline
+# creation time. The frozen env does not see site-packages, so we must ship every
+# installed dist's metadata (dist-info) for those checks to pass. Copying only a
+# handful is fragile: PaddleX iterates the full `paddlex` requirement list, so any
+# missing dist (numpy/pyyaml/pillow/...) reads back as "not available" and aborts
+# with "A dependency error occurred during pipeline creation". Collect ALL.
+import importlib.metadata as _im
+
+meta_datas = []
+for _dist in _im.distributions():
+    _name = _dist.metadata.get("Name")
+    if not _name:
+        continue
+    try:
+        _found = copy_metadata(_name)
+        meta_datas += _found
+    except Exception:
+        pass
+
 hiddenimports = (
     paddle_subs + ocr_subs + paddlex_subs + ["fitz", "fitz._fitz", "numpy", "PIL"]
 )
 
 binaries = paddle_libs + ocr_libs + paddlex_libs
-datas = ocr_data + paddlex_data + paddle_data + fitz_data
+datas = ocr_data + paddlex_data + paddle_data + fitz_data + meta_datas
 
 a = Analysis(
     [epubconv_gui],

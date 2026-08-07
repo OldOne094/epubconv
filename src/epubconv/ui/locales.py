@@ -12,6 +12,8 @@ L_AUTHOR = "اسم المؤلف:"
 L_MIN_CONF = "حدّ الثقة (اقل — كلمات أُعرَّب/أُعلَّم):"
 L_WORKERS = "عمليات المعالجة:"
 L_KEEP_DIACRITICS = "إبقاء الحركات (تشكيل)"
+L_USE_CACHE = "حفظ كاش OCR (استئناف عند إعادة التحويل)"
+L_PROGRESS_LABEL = "التقدم:"
 L_RUN = "تحويل"
 L_CANCEL = "إيقاف"
 L_OPEN_EPUB = "فتح EPUB"
@@ -25,6 +27,7 @@ MSG_STARTING = "جارٍ التحويل — قد يستغرق وقتاً حسب 
 MSG_DONE = "اكتمل التحويل بنجاح:"
 MSG_ERROR = "حدث خطأ: {error}"
 MSG_BUSY = "عملية قيد التشغيل — انتظر أو أوقف."
+MSG_CACHE_DIR = "كاش OCR: {path}"
 
 FILTER_FILES = [
     ("PDF أو صور", "*.pdf *.jpg *.jpeg *.png *.bmp *.tif *.tiff"),

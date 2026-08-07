@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass
 from html import escape as h
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
@@ -71,6 +72,8 @@ def _ocr_parallel(
     cache_dir: Path | None,
     results: dict[int, list],
     tmp: Path,
+    on_page: Callable[[int, int], None] | None = None,
+    total: int = 0,
 ) -> list[int]:
     """OCR `todo` pages with a pool, enforcing a per-page deadline. A page that
     exceeds the deadline is skipped (recorded in the returned list) instead of
@@ -86,6 +89,9 @@ def _ocr_parallel(
     pending: dict[int, tuple[float, object]] = {}  # page -> (deadline, AsyncResult)
     attempts: dict[int, int] = {}
     failed: list[int] = []
+    if on_page is None:
+        on_page = lambda _done, _total: None
+    done_count = 0
     try:
         while queue or pending:
             while queue and len(pending) < workers:
@@ -125,6 +131,8 @@ def _ocr_parallel(
                         os.remove(Path(tmp) / f"p{i}.npy")
                     except OSError:
                         pass
+                    done_count += 1
+                    on_page(min(done_count, total), total)
             if not finished and not expired:
                 time.sleep(0.2)
     finally:
@@ -142,14 +150,19 @@ def _ocr_all(
     cache_dir: Path | None,
     photo_pages: set[int] | None = None,
     exclude_pages: set[int] | None = None,
+    on_page: Callable[[int, int], None] | None = None,
 ) -> list[list]:
     """OCR all preprocessed pages, optionally in parallel and cached on disk.
     Cached pages are loaded and skipped (resume support); image arrays are handed
     to workers through short-lived temp .npy files to avoid huge pickles and to
-    keep disk usage bounded. Photo/cover pages are never OCR'd (no reading text)."""
+    keep disk usage bounded. Photo/cover pages are never OCR'd (no reading text).
+    ``on_page(done, total)`` is invoked as each page finishes so callers (GUI)
+    can show real progress instead of a stuck bar."""
     photo_pages = photo_pages or set()
     exclude_pages = exclude_pages or set()
     n = len(processed)
+    if on_page is None:
+        on_page = lambda _done, _total: None
     results: dict[int, list] = {}
     if cache_dir:
         cache_dir.mkdir(parents=True, exist_ok=True)
@@ -168,10 +181,12 @@ def _ocr_all(
     failed: list[int] = []
     if not todo:
         log.info("ocr: all pages served from cache")
+        for done in range(n):
+            on_page(done + 1, n)
     elif workers > 1:
         tmp = Path(tempfile.mkdtemp(prefix="epubconv_ocr_"))
         try:
-            failed = _ocr_parallel(processed, todo, lang, use_gpu, min_conf, workers, cache_dir, results, tmp)
+            failed = _ocr_parallel(processed, todo, lang, use_gpu, min_conf, workers, cache_dir, results, tmp, on_page, n)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     else:
@@ -183,6 +198,7 @@ def _ocr_all(
                     json.dumps(words_to_json(results[i]), ensure_ascii=False), encoding="utf-8"
                 )
             log.info("page %d/%d done", i + 1, n)
+            on_page(i + 1, n)
     if failed:
         log.warning("pages skipped after OCR timeouts: %s", [f + 1 for f in failed])
 
@@ -215,6 +231,7 @@ def convert(
     title: str | None = None,
     author: str | None = None,
     split_glued: bool = False,
+    on_page: Callable[[int, int], None] | None = None,
 ) -> ConvertResult:
     import time
 
@@ -253,6 +270,7 @@ def convert(
         cache_dir=Path(cache_dir) if cache_dir else None,
         photo_pages=photo_pages,
         exclude_pages=exclude_pages,
+        on_page=on_page,
     )
 
     doc = build_document(

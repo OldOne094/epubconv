@@ -18,7 +18,9 @@ Write-Host "--------------------"
 
 if (-not (Test-Path $ExeSrc)) {
     Write-Host "[خطأ] لم يُعثر على dist\epubconv-gui.exe — ابنِ الحزمة أولاً:" -ForegroundColor Red
-    Write-Host "  pyinstaller --clean --noconfirm build/epubconv-gui.spec"
+    Write-Host '  .\.venv\Scripts\python.exe -m PyInstaller --clean --noconfirm build/epubconv-gui.spec'
+    Write-Host "  (must use the PROJECT VENV python so numpy is bundled at the venv version,"
+    Write-Host "   NOT any global python - a mismatched numpy breaks the exe at startup)"
     exit 1
 }
 

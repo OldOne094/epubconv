@@ -61,6 +61,11 @@ class EngineFacade:
         def _worker() -> None:
             try:
                 self.on_progress("بدء التحليل — جارٍ فحص الملف...", 0.0)
+
+                def _page(done: int, total: int) -> None:
+                    frac = done / total if total else 1.0
+                    self.on_progress(f"OCR الصفحة {done}/{total}", frac)
+
                 result = convert(
                     input_path=opts.input_path,
                     output_path=opts.output_path,
@@ -73,6 +78,7 @@ class EngineFacade:
                     title=opts.title,
                     author=opts.author,
                     strip_diacritics=opts.strip_diacritics,
+                    on_page=_page,
                 )
                 self.on_progress("اكتمل — جاهز للفتح", 1.0)
                 self.on_done(ConvertJobResult.from_core(result))

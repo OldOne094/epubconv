@@ -24,6 +24,13 @@ _LANG_CODES = ("ar", "fa", "ur")  # Arabic first, then Persian/Urdu as fallbacks
 _STRIP_ASPECT = 2.5
 
 
+def _is_dependency_error(exc: Exception | None) -> bool:
+    """True when the wrapped error is a PaddleX dependency check failure."""
+    if exc is None:
+        return False
+    return "DependencyError" in type(exc).__name__ or "dependency" in str(exc).lower()
+
+
 def words_to_json(words: list[OCRWord]) -> list[dict]:
     """Serialize OCR words (per-page cache format)."""
     return [{"text": w.text, "bbox": list(w.bbox), "conf": w.conf} for w in words]
@@ -96,7 +103,17 @@ class OcrEngine:
             except Exception as exc:  # model download / lang mismatch
                 last_err = exc
                 log.warning("PaddleOCR init failed for lang=%s: %s", code, exc)
-        raise RuntimeError(f"PaddleOCR could not initialize (tried {codes}): {last_err}")
+        raise RuntimeError(
+            f"PaddleOCR could not initialize (tried {codes}): {last_err}"
+            + (
+                ". When running a frozen (PyInstaller) build, this usually means a "
+                "dist-info metadata file was not bundled for a dependency PaddleX checks "
+                "('A dependency error occurred during pipeline creation'). Rebuild the "
+                "exe so the spec bundles ALL installed dist metadata."
+                if getattr(__import__("sys"), "frozen", False) and _is_dependency_error(last_err)
+                else ""
+            )
+        )
 
     def run(self, img: np.ndarray) -> list[OCRWord]:
         """OCR one BGR image -> list of OCRWord (bbox in x0,y0,x1,y1)."""

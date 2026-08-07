@@ -12,6 +12,7 @@ import logging
 import os
 import subprocess
 import sys
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -50,6 +51,7 @@ class EpubConvApp(tk.Tk):
         self.min_conf_var = tk.DoubleVar(value=0.6)
         self.workers_var = tk.IntVar(value=1)
         self.keep_diacritics_var = tk.BooleanVar(value=False)
+        self.use_cache_var = tk.BooleanVar(value=True)
 
         self.engine = EngineFacade(
             on_progress=self._on_progress,
@@ -57,6 +59,7 @@ class EpubConvApp(tk.Tk):
             on_error=self._on_error,
         )
         self._result: ConvertJobResult | None = None
+        self._last_paint = 0.0
 
         self._build_widgets()
         self._log(L.APP_TITLE)
@@ -97,6 +100,7 @@ class EpubConvApp(tk.Tk):
         )
         ttk.Label(opt, text="0.6").pack(side=tk.LEFT, padx=6)
         ttk.Checkbutton(opt, text=L.L_KEEP_DIACRITICS, variable=self.keep_diacritics_var).pack(side=tk.LEFT, padx=12)
+        ttk.Checkbutton(opt, text=L.L_USE_CACHE, variable=self.use_cache_var).pack(side=tk.LEFT, padx=4)
         row += 1
 
         btn_row = ttk.Frame(main)
@@ -114,7 +118,9 @@ class EpubConvApp(tk.Tk):
         row += 1
 
         self.progress = ttk.Progressbar(main, mode="determinate", maximum=100)
-        self.progress.grid(row=row, column=0, columnspan=3, sticky="ew", padx=10, pady=8)
+        self.progress.grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=8)
+        self.progress_label = ttk.Label(main, text="0%", width=6, anchor="e")
+        self.progress_label.grid(row=row, column=2, sticky="e", padx=(0, 10))
         row += 1
 
         ttk.Label(main, text=L.L_LOG).grid(row=row, column=0, sticky="w", **pad)
@@ -140,6 +146,14 @@ class EpubConvApp(tk.Tk):
         if path:
             self.output_var.set(path)
 
+    @staticmethod
+    def _cache_dir_for(src: str) -> Path:
+        """App-data cache dir keyed by the source filename for OCR resume."""
+        base = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".epubconv"))) / "epubconv" / "cache"
+        slug = Path(src).stem
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in slug) or "book"
+        return base / safe
+
     def _run(self) -> None:
         if self._busy:
             messagebox.showwarning(L.APP_TITLE, L.MSG_BUSY)
@@ -159,10 +173,15 @@ class EpubConvApp(tk.Tk):
         self.open_epub_btn.config(state=tk.DISABLED)
         self.open_report_btn.config(state=tk.DISABLED)
         self.progress["value"] = 0
+        self.progress_label.config(text="0%")
         self._busy = True
         self.run_btn.config(state=tk.DISABLED)
         self.cancel_btn.config(state=tk.NORMAL)
         self._log(L.MSG_STARTING)
+
+        cache_dir = self._cache_dir_for(src) if self.use_cache_var.get() else None
+        if cache_dir:
+            self._log(L.MSG_CACHE_DIR.format(path=cache_dir))
 
         opts = ConvertOptions(
             input_path=src,
@@ -172,6 +191,7 @@ class EpubConvApp(tk.Tk):
             title=self.title_var.get().strip() or None,
             author=self.author_var.get().strip() or None,
             strip_diacritics=not self.keep_diacritics_var.get(),
+            cache_dir=cache_dir,
         )
         self.engine.run_convert(opts)
 
@@ -193,7 +213,19 @@ class EpubConvApp(tk.Tk):
 
     # -------------------------------------------------------- thread bridge --
     def _on_progress(self, message: str, fraction: float) -> None:
-        self.after(0, lambda: (self._log(message), self.progress.configure(value=fraction * 100)))
+        # Throttle repaints to ~12/s so a flood of page callbacks doesn't make
+        # the UI laggy, while the bar still tracks progress smoothly.
+        def _apply() -> None:
+            now = time.monotonic()
+            if now - self._last_paint < 0.08 and fraction < 1.0:
+                return
+            self._last_paint = now
+            pct = max(0, min(100, int(round(fraction * 100))))
+            self.progress.configure(value=pct)
+            self.progress_label.config(text=f"{pct}%")
+            self._log(message)
+
+        self.after(0, _apply)
 
     def _on_done(self, result) -> None:
         def _apply() -> None:
@@ -203,6 +235,7 @@ class EpubConvApp(tk.Tk):
             if isinstance(result, ConvertJobResult):
                 self._result = result
                 self.progress["value"] = 100
+                self.progress_label.config(text="100%")
                 self.open_epub_btn.config(state=tk.NORMAL)
                 self.open_report_btn.config(state=tk.NORMAL)
                 self._log(f"{L.MSG_DONE} {result.epub_path}")

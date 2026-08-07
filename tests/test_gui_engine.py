@@ -67,6 +67,33 @@ def test_convert_forwards_exclude_and_min_conf(monkeypatch):
     assert captured["workers"] == 1
 
 
+def test_convert_forwards_cache_and_progress_callback(monkeypatch):
+    captured = {}
+    progress = []
+
+    def fake_convert(**kw):
+        captured.update(kw)
+        # Emulate a 3-page OCR run through the callback the facade set up.
+        on_page = kw["on_page"]
+        for done in range(1, 4):
+            on_page(done, 3)
+        return ConvertResult(
+            epub_path="o.epub", report_path="r.html", pages=3, chapters=1, flagged=0, duration_s=2.0
+        )
+
+    monkeypatch.setattr("epubconv.ui.core_engine.convert", fake_convert)
+    facade = EngineFacade(on_progress=lambda m, f: progress.append((m, f)), on_done=lambda r: None)
+    facade.run_convert(ConvertOptions(input_path="in.pdf", output_path="o.epub", cache_dir="cachedir"))
+    _wait(facade)
+    # cache_dir is forwarded straight to the pipeline.
+    assert captured["cache_dir"] == "cachedir"
+    # on_page was wired: progress fractions span the 0..1 range.
+    fracs = [f for _, f in progress]
+    assert 0.0 in fracs
+    assert 1.0 in fracs
+    assert any(0.0 < f < 1.0 for f in fracs)
+
+
 def test_review_build_reports_changes(monkeypatch):
     done_box = {}
     monkeypatch.setattr(
