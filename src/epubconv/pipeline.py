@@ -212,6 +212,8 @@ def convert(
     cache_dir: str | Path | None = None,
     doc_json: str | Path | None = None,
     exclude_pages: set[int] | None = None,
+    title: str | None = None,
+    author: str | None = None,
 ) -> ConvertResult:
     import time
 
@@ -252,7 +254,15 @@ def convert(
         exclude_pages=exclude_pages,
     )
 
-    doc = build_document(ocr_pages, processed, min_conf=min_conf, debug_dir=debug, strip_diacritics=strip_diacritics)
+    doc = build_document(
+        ocr_pages,
+        processed,
+        min_conf=min_conf,
+        debug_dir=debug,
+        strip_diacritics=strip_diacritics,
+        book_title=title,
+        author=author,
+    )
 
     if doc_json:
         dpath = Path(doc_json)
@@ -266,7 +276,13 @@ def convert(
         cover_image = pages_pil[first_photo]
         log.info("using page %d as book cover", first_photo + 1)
 
-    epub_path = build_epub(doc, output_path, min_conf=min_conf, strip_diacritics=strip_diacritics, cover_image=cover_image)
+    epub_path = build_epub(
+        doc,
+        output_path,
+        min_conf=min_conf,
+        strip_diacritics=strip_diacritics,
+        cover_image=cover_image,
+    )
     report_path = write_report(doc, output_path.parent / (output_path.stem + "_review"), debug, strip_diacritics, photo_pages)
 
     elapsed = time.monotonic() - started

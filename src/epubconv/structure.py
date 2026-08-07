@@ -26,6 +26,8 @@ def build_document(
     min_conf: float = 0.6,
     debug_dir: Path | None = None,
     strip_diacritics: bool = True,
+    book_title: str | None = None,
+    author: str | None = None,
 ) -> Document:
     """Assemble paragraphs/chapters across pages; collect flagged low-conf words."""
     paragraphs: list[Paragraph] = []
@@ -42,9 +44,9 @@ def build_document(
         log.info("page %d: %d lines -> %d paragraphs", page_idx + 1, len(lines), len(paras))
 
     chapters = _group_chapters(paragraphs)
-    title = chapters[0].title if chapters else ""
+    title = book_title or (chapters[0].title if chapters else "")
     log.info("structure: %d chapters, %d flagged words", len(chapters), len(flagged_all))
-    return Document(title=title, chapters=chapters, flagged=flagged_all)
+    return Document(title=title, author=author or "", chapters=chapters, flagged=flagged_all)
 
 
 def _body_height(lines: list[TextLine]) -> float:

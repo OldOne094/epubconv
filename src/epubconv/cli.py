@@ -23,6 +23,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cache-dir", help="directory for per-page OCR cache (enables resume)")
     p.add_argument("--keep-diacritics", action="store_true", help="do not strip Arabic diacritics")
     p.add_argument("--doc-json", help="also export the built document as an editable review JSON (R4)")
+    p.add_argument("--title", help="book title for EPUB metadata (overrides the first chapter heading)")
+    p.add_argument("--author", help="author name for EPUB metadata (DC:creator)")
     p.add_argument(
         "--exclude-pages",
         help="comma-separated 1-based page numbers to exclude from OCR and output (e.g. duplicate cover)",
@@ -57,6 +59,8 @@ def main(argv: list[str] | None = None) -> int:
             cache_dir=args.cache_dir,
             doc_json=args.doc_json,
             exclude_pages=exclude_pages,
+            title=args.title,
+            author=args.author,
         )
         print(f"[epubconv] done in {result.duration_s:.1f}s")
         print(f"[epubconv] pages={result.pages} chapters={result.chapters} flagged={result.flagged}")

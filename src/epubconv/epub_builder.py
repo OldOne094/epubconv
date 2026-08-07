@@ -42,6 +42,12 @@ def _xhtml(title: str, body: str) -> str:
     )
 
 
+def _cover_file_path(output: Path) -> Path:
+    """Sidecar cover JPEG next to the EPUB, so a later `review build` (which has
+    no PIL page images) can re-embed the same cover instead of dropping it."""
+    return output.parent / (output.stem + "_cover.jpg")
+
+
 def _para_html(para, min_conf: float, strip_diacritics: bool) -> str:
     tag = "p"
     if para.kind == "heading1":
@@ -80,7 +86,8 @@ def build_epub(
     book.set_identifier(hash_id := _identifier(doc.title))
     book.set_title(doc.title or "epubconv")
     book.set_language("ar")
-    book.add_metadata("DC", "creator", "epubconv")
+    if doc.author:
+        book.add_metadata("DC", "creator", doc.author)
     book.add_metadata("OPF", "generator", "epubconv", {"name": "generator", "content": "epubconv"})
 
     css = epub.EpubItem(uid="style", file_name="style.css", media_type="text/css", content=CSS)
@@ -90,23 +97,27 @@ def build_epub(
     spine = ["nav"]
     items: list = []
 
-    cover = epub.EpubHtml(title=doc.title or "epubconv", file_name="title.xhtml", lang="ar", direction="rtl")
-    cover.content = _xhtml(
+    cover_page = epub.EpubHtml(title=doc.title or "epubconv", file_name="title.xhtml", lang="ar", direction="rtl")
+    cover_page.content = _xhtml(
         doc.title or "epubconv",
         f'<div class="cover-title">{html.escape(doc.title or "epubconv")}</div>',
     )
-    cover.add_item(css)
-    book.add_item(cover)
-    spine.insert(1, cover)
+    cover_page.add_item(css)
+    book.add_item(cover_page)
+    spine.insert(1, cover_page)
 
+    cover_sidecar = _cover_file_path(output)
     if cover_image is not None:
         import io
 
         buf = io.BytesIO()
         rgb = cover_image.convert("RGB")
-        buf.seek(0)
         rgb.save(buf, format="JPEG", quality=88)
+        buf.seek(0)
         book.set_cover("cover.jpg", buf.getvalue())
+        cover_sidecar.write_bytes(buf.getvalue())  # persist for later `review build`
+    elif cover_sidecar.exists():
+        book.set_cover("cover.jpg", cover_sidecar.read_bytes())  # re-embed after review rebuild
 
     for i, ch in enumerate(doc.chapters):
         body = []

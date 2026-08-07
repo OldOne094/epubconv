@@ -30,7 +30,7 @@ def _word_json(w: OCRWord, corrected: str | None = None) -> dict:
 def export_document(doc: Document) -> dict:
     """Serialize a Document into the editable review format (text_corrected=original)."""
     return {
-        "meta": {"title": doc.title},
+        "meta": {"title": doc.title, "author": doc.author},
         "flagged": [
             {"page": f.page, "text": f.text, "conf": f.conf, "bbox": list(f.bbox), "crop": f.crop_path}
             for f in doc.flagged
@@ -95,7 +95,8 @@ def import_document(data: dict) -> Document:
         Flagged(page=f["page"], text=f["text"], conf=f["conf"], bbox=tuple(f["bbox"]), crop_path=f.get("crop"))
         for f in data.get("flagged", [])
     ]
-    return Document(title=data["meta"]["title"], chapters=chapters, flagged=flagged)
+    meta = data.get("meta", {})
+    return Document(title=meta.get("title", ""), author=meta.get("author", ""), chapters=chapters, flagged=flagged)
 
 
 def apply_review(data: dict) -> tuple[Document, list[dict]]:

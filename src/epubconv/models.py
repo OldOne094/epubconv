@@ -64,5 +64,6 @@ class Chapter:
 @dataclass(slots=True)
 class Document:
     title: str
+    author: str = ""
     chapters: list[Chapter] = field(default_factory=list)
     flagged: list[Flagged] = field(default_factory=list)
