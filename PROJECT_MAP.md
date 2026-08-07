@@ -40,6 +40,10 @@
 - **R2 إصلاح الاستخراج** ✅ 2026-08-07: خوارزمية استخراج متقدمة شاملة (انظر القرار #22): كشف أعمدة متعددة، تجميع أسطر بالتداخل النسبي، `_body_height` متوسط معقصّ، تقسيم فقرات تكيّفي، قناة عناوين مرقّمة، فلتر عناوين جارية عبر الصفحات، فلتر زخرفة/علامات، وفاصل كلمات مدمجة آمن (`--split-glued` اختياري). + دمج فقرات عابرة لحدود الصفحات (القرار #23). +10 اختبارات (53 non-integration خضراء).
 - **R4 تقرير→تعديل→إعادة توليد** ✅ G-D1..D4: أُصلح `review.py` (كان `export_document` بلا إغلاق لـ dict فكسر الاستيراد) ووُصل مع `--doc-json`؛ CLI `epubconv-review edit/build` يعمل. تقرير المراجعة يعرض الآن عمود "النص المنسق" (`normalize_word`، بلا توليد). الكلمة المصحّحة يدوياً تتحول إلى conf=1.0 فتخرج من `.low-conf` في EPUB المعاد بناؤه (اختبار `test_corrected_word_no_longer_low_conf_in_rebuilt_epub`).
 
+- **G1 GUI + Installer (مرحلة A + B)** ✅ 2026-08-07: 
+  - **المرحلة A**: حزمة `src/epubconv/ui/` — `core_engine.py` (غلاف `EngineFacade` خيطي + callbacks)، `app.py` (tkinter عربي: اختيار ملف، خيارات، تقدّم، سجل، فتح النتائج)، `locales.py` (بيانات عربية)؛ أمر `epubconv-gui` + اختبارات `test_gui_engine.py` (4). 57 tests خضراء.
+  - **المرحلة B**: `models_bundler.py` (نسخ النماذج من `~/.paddlex` إلى `%LOCALAPPDATA%\epubconv\models` + `resolve_model_dirs()` التي يقرؤها `OcrEngine` فيعمل بلا إنترنت)؛ `build/epubconv-gui.spec` (PyInstaller onefile → `dist/epubconv-gui.exe` ~256MB، smoke ناجح)؛ `install.ps1`/`install.cmd` (تثبيت + نماذج + اختصارات). 62 non-integration اختبارات خضراء.
+
 ### حالة سابقة (قبل R1)
 
 - **M0 CLI/بنية أساسية** ✅ `epubconv --help/--version` تعمل.
@@ -83,6 +87,7 @@
 26. **فصل doc-json عن تقرير المراجعة**: `--doc-json` (مستند قابل للتعديل مع `chapters[].title` + كلمات `text_corrected`) كان يصطدم مع `write_report` (summary/flags) عند تساوي المسار فكان الثاني يمسح الأول. الحل: `--doc-json out\rijal_doc.json` (اسم مختلف). تقرير المراجعة `rijal_review.json` يحتوي `summary`+`flags` فقط (لا فصول — عناوين الفصول فيها `title` بلا عتبة ثقة فلا تظهر ككلمات مرفوضة).
 27. **metadata + غلاف EPUB عبر الحلقات**: `Document` يحمل الآن `author`؛ `--title` و`--author` يعطيان ميتاداتا EPUB الصحيحة (prev: `doc.title=chapters[0].title`="مقدمة"، `creator="epubconv"`). الغلاف يُكتب **sidecar** `*_cover.jpg` بجانب الـ EPUB؛ `epubconv-review build` يعيد استخدامه (كان يسقط الغلاف لأنه يستدعي `build_epub` بلا `cover_image`). النتيجة: EPUB صحيح title/author/cover عبر مسارَي التحويل وإعادة البناء.
 28. **ترميز argv في cmd.exe (Windows)**: ملف `.cmd` محفوظ UTF-8 مع عربية داخل `--title`/`--author` يقرأه cmd.exe بكودباج النظام فيشوّهها قبل تسليمها لـ python (`رجال في الشمس` → mojibake `╪▒╪¼╪º┘ä`). PowerShell ينفذ UTF-8 سليماً مباشرة. الحل: `chcp 65001` في بداية الـ `.cmd` يجعل cmd.exe يتعامل مع UTF-8. (تشخيص: بايتات `out/run_rijal.cmd` UTF-8 سليمة، والتشويه ظهر من cmd فقط.)
+29. **نماذج OCR خارج الحزمة (Offline bundling)**: النماذج (det `PP-OCRv5_mobile_det` + rec `arabic_PP-OCRv5_mobile_rec`) تُنسخ في زمن التثبيت إلى `%LOCALAPPDATA%\epubconv\models` (تجاوز عبر `EPUBCONV_MODELS_DIR`)، وتُمرَّر إلى PaddleOCR عبر `text_detection_model_dir`/`text_recognition_model_dir` + أسمائها عبر `text_detection_model_name`/`text_recognition_model_name` (PaddleOCR 3.7 يتحقق من `config["model_name"]` مقابل الاسم المتوقع). النتيجة: يعمل التطبيق المعبّأ بلا إنترنت وبلا تنزيل. أقلّ حجماً وأسرع بدءاً من دمجها في الـ exe.
 
 ## [SYSTEM_FLOW]
 

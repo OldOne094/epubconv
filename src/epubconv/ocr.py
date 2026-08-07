@@ -11,6 +11,7 @@ import logging
 import numpy as np
 
 from .models import OCRWord
+from . import models_bundler
 
 log = logging.getLogger(__name__)
 
@@ -73,12 +74,24 @@ class OcrEngine:
                 # some CPU builds (ConvertPirAttribute2RuntimeAttribute error).
                 # Aux models disabled for stability/speed: UVDoc unwarping crashes
                 # native code on large pages; textline orientation is unused here.
-                self._engine = PaddleOCR(
+                kwargs: dict = dict(
                     lang=code,
                     enable_mkldnn=False,
                     use_doc_unwarping=False,
                     use_textline_orientation=False,
                 )
+                model_dirs = models_bundler.resolve_model_dirs()
+                if model_dirs is not None:
+                    kwargs["text_detection_model_dir"] = model_dirs["det_dir"]
+                    kwargs["text_recognition_model_dir"] = model_dirs["rec_dir"]
+                    kwargs["text_detection_model_name"] = model_dirs["det_name"]
+                    kwargs["text_recognition_model_name"] = model_dirs["rec_name"]
+                    log.info(
+                        "using bundled models: det=%s rec=%s",
+                        model_dirs["det_dir"],
+                        model_dirs["rec_dir"],
+                    )
+                self._engine = PaddleOCR(**kwargs)
                 return
             except Exception as exc:  # model download / lang mismatch
                 last_err = exc

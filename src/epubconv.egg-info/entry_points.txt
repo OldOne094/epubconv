@@ -1,2 +1,0 @@
-[console_scripts]
-epubconv = epubconv.cli:main

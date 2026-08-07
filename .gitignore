@@ -15,6 +15,10 @@ build/
 dist/
 *.egg
 
+# ...but keep the buildable spec + launcher (needed to build the installer)
+!build/epubconv-gui.spec
+!build/gui_launcher.py
+
 # Tool outputs (large/generated, regenerable)
 out/
 *.log
